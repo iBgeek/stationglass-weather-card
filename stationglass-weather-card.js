@@ -703,6 +703,7 @@ class StationglassWeatherCard extends HTMLElement {
     } catch (_) {
     } finally {
       this._fetching = false;
+      this._update();
     }
   }
 
