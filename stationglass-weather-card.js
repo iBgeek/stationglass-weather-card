@@ -249,7 +249,7 @@ function normalizeConfig(raw) {
   const defaultTab = c.default_forecast_tab === 'daily' ? 'daily' : 'hourly';
   const hourlyHours = clamp(Math.round(Number(c.hourly_hours) || 12), 6, 24);
 
-  return {
+  const out = {
     type: c.type || 'custom:stationglass-weather-card',
     weather_entity: str('weather_entity', ''),
     density,
@@ -297,6 +297,32 @@ function normalizeConfig(raw) {
     rain_today_max: optNum(c.rain_today_max),
     rain_ytd_max: optNum(c.rain_ytd_max),
   };
+  Object.keys(c).forEach((key) => {
+    if (!(key in out)) out[key] = c[key];
+  });
+  return out;
+}
+
+function pressureScale(unit, value, metric) {
+  const u = String(unit || '').trim().toLowerCase().replace(/\s+/g, '');
+  let kind = '';
+  if (u === 'kpa' || u.includes('kilopascal')) kind = 'kpa';
+  else if (u.includes('hpa') || u.includes('mbar') || u.includes('millibar') || u === 'mb') kind = 'hpa';
+  else if (u === 'pa' || u === 'pascal' || u === 'pascals') kind = 'pa';
+  else if (u.includes('mmhg') || u === 'torr') kind = 'mmhg';
+  else if (u.includes('inhg') || u.includes('inch')) kind = 'inhg';
+  else if (u.includes('psi')) kind = 'psi';
+  else if (!u) kind = value !== null && value > 100 ? 'hpa' : (metric ? 'hpa' : 'inhg');
+  else kind = metric ? 'hpa' : 'inhg';
+  const scales = {
+    hpa: { unit: 'hPa', min: 980, max: 1050, mid: 1013, digits: 0, labelDigits: 0 },
+    kpa: { unit: 'kPa', min: 98, max: 105, mid: 101.3, digits: 1, labelDigits: 0 },
+    pa: { unit: 'Pa', min: 98000, max: 105000, mid: 101300, digits: 0, labelDigits: 0 },
+    mmhg: { unit: 'mmHg', min: 735, max: 788, mid: 760, digits: 0, labelDigits: 0 },
+    inhg: { unit: 'inHg', min: 29, max: 31, mid: 30, digits: 2, labelDigits: 1 },
+    psi: { unit: 'psi', min: 14.2, max: 15.2, mid: 14.7, digits: 2, labelDigits: 1 },
+  };
+  return scales[kind];
 }
 
 function uvCategory(uv) {
@@ -901,10 +927,8 @@ class StationglassWeatherCard extends HTMLElement {
 
     const pressure = this._num(c.pressure_entity) ?? (wa.pressure !== undefined ? Number(wa.pressure) : null);
     const rawPUnit = this._unitOf(c.pressure_entity) || wa.pressure_unit || '';
-    const isHpa = rawPUnit
-      ? /hpa|mbar|pa/i.test(rawPUnit)
-      : (pressure !== null ? pressure > 100 : metric);
-    const pressureUnit = rawPUnit || (isHpa ? 'hPa' : 'inHg');
+    const pScale = pressureScale(rawPUnit, pressure, metric);
+    const pressureUnit = rawPUnit || pScale.unit;
     const trend = c.pressure_trend_entity ? (this._str(c.pressure_trend_entity) || '').toLowerCase() : '';
 
     const uv = this._num(c.uv_entity) ?? (wa.uv_index !== undefined ? Number(wa.uv_index) : null);
@@ -917,7 +941,7 @@ class StationglassWeatherCard extends HTMLElement {
     const rainUnit = rawRainUnit || (metric ? 'mm' : 'in');
 
     return {
-      cond: cond || 'sunny',
+      cond,
       temp: Number.isFinite(temp) ? temp : null,
       feels: Number.isFinite(feels) ? feels : null,
       tempUnit,
@@ -930,7 +954,7 @@ class StationglassWeatherCard extends HTMLElement {
       windUnit,
       pressure: Number.isFinite(pressure) ? pressure : null,
       pressureUnit,
-      isHpa,
+      pScale,
       trend,
       uv: Number.isFinite(uv) ? uv : null,
       solar: Number.isFinite(solar) ? solar : null,
@@ -950,7 +974,7 @@ class StationglassWeatherCard extends HTMLElement {
     const $ = (id) => this.shadowRoot.getElementById(id);
     const c = this._config;
     const demo = this._isDemoMode();
-    const d = demo ? Object.assign(buildDemoData(), { hasDir: true, isHpa: false }) : this._readLiveData();
+    const d = demo ? Object.assign(buildDemoData(), { hasDir: true }) : this._readLiveData();
     this._currentData = d;
 
     if ($('cond-icon')) {
@@ -1000,15 +1024,16 @@ class StationglassWeatherCard extends HTMLElement {
     }
 
     if ($('dial-press')) {
-      const pMin = d.isHpa ? 980 : 29.0;
-      const pMax = d.isHpa ? 1050 : 31.0;
-      const pMid = d.isHpa ? 1013 : 30.0;
+      const pScale = d.pScale || pressureScale(d.pressureUnit, d.pressure, false);
+      const pMin = pScale.min;
+      const pMax = pScale.max;
+      const pMid = pScale.mid;
       const trend = d.trend;
       const trendSym = trend.includes('ris') ? '↑' : (trend.includes('fall') ? '↓' : '→');
       const trendCol = trend.includes('ris') ? '#10b981' : (trend.includes('fall') ? '#f43f5e' : '#38bdf8');
       const pDeg = -120 + clamp(((d.pressure ?? pMid) - pMin) / (pMax - pMin), 0, 1) * 240;
       const [pnx, pny] = polar(100, 104, 64, pDeg);
-      const pText = d.pressure !== null ? (d.isHpa ? d.pressure.toFixed(0) : d.pressure.toFixed(2)) : '—';
+      const pText = d.pressure !== null ? d.pressure.toFixed(pScale.digits) : '—';
       const subHtml = trend
         ? '<div class="dial-sub" style="color:' + trendCol + '">' + trendSym + ' ' + escapeHtml(trend.toUpperCase()) + '</div>'
         : '<div class="dial-sub" style="color:#94a3b8">BAROMETRIC</div>';
@@ -1020,8 +1045,8 @@ class StationglassWeatherCard extends HTMLElement {
           '<circle cx="' + pnx.toFixed(1) + '" cy="' + pny.toFixed(1) + '" r="8" fill="#f8fafc" stroke="' + trendCol + '" stroke-width="3.5"/>' +
           '<text x="100" y="108" text-anchor="middle" fill="#f8fafc" font-size="40" font-weight="800">' + pText + '</text>' +
           '<text x="100" y="134" text-anchor="middle" fill="#e2e8f0" font-size="19" font-weight="800">' + escapeHtml(d.pressureUnit) + '</text>' +
-          '<text x="30" y="172" text-anchor="middle" fill="#94a3b8" font-size="15" font-weight="700">' + (d.isHpa ? pMin : pMin.toFixed(1)) + '</text>' +
-          '<text x="170" y="172" text-anchor="middle" fill="#94a3b8" font-size="15" font-weight="700">' + (d.isHpa ? pMax : pMax.toFixed(1)) + '</text>' +
+          '<text x="30" y="172" text-anchor="middle" fill="#94a3b8" font-size="15" font-weight="700">' + pMin.toFixed(pScale.labelDigits) + '</text>' +
+          '<text x="170" y="172" text-anchor="middle" fill="#94a3b8" font-size="15" font-weight="700">' + pMax.toFixed(pScale.labelDigits) + '</text>' +
         '</svg>' +
         subHtml;
     }
