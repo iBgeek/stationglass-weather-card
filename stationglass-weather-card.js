@@ -692,6 +692,7 @@ class StationglassWeatherCard extends HTMLElement {
           return_response: true,
         }).catch(() => null),
       ]);
+      if (this._config.weather_entity !== entityId) return;
       const hList = hRes?.response?.[entityId]?.forecast;
       const dList = dRes?.response?.[entityId]?.forecast;
       if (Array.isArray(hList)) this._forecasts.hourly = hList;
@@ -704,6 +705,7 @@ class StationglassWeatherCard extends HTMLElement {
     } finally {
       this._fetching = false;
       this._update();
+      if (this._hass && this._config.weather_entity && this._config.weather_entity !== entityId) this._fetchForecasts();
     }
   }
 
