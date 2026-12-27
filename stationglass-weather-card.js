@@ -112,6 +112,7 @@ function wxKind(cond, night) {
   if (c.includes('partly')) return night ? 'partly-night' : 'partly';
   if (c.includes('cloudy')) return night ? 'cloudy-night' : 'cloudy';
   if (c === 'sunny' || c === 'clear') return night ? 'moon' : 'sun';
+  if (!c) return 'unknown';
   return night ? 'moon' : 'sun';
 }
 
@@ -198,6 +199,9 @@ function wxIcon(kind, size) {
         '<clipPath id="hc' + id + '"><rect x="0" y="0" width="64" height="41"/></clipPath></defs>' +
         '<g clip-path="url(#hc' + id + ')">' + wxSunShape(32, 40, 13, id) + '</g>' +
         '<rect x="6" y="42" width="52" height="4" rx="2" fill="url(#hz' + id + ')"/>';
+      break;
+    case 'unknown':
+      inner = '<circle cx="32" cy="32" r="18" fill="none" stroke="#94a3b8" stroke-width="3"/><text x="32" y="40" text-anchor="middle" fill="#94a3b8" font-size="26" font-weight="800">?</text>';
       break;
     default:
       inner = wxSunShape(32, 32, 12, id);
@@ -1134,6 +1138,12 @@ class StationglassWeatherCard extends HTMLElement {
     this._renderForecast();
   }
 
+  _forecastEmptyText() {
+    if (!this._config.weather_entity) return 'Select a weather entity to load the forecast.';
+    if (this._fetching || this._fetchedFor !== this._config.weather_entity) return 'Loading forecast…';
+    return 'No forecast available';
+  }
+
   _renderForecast() {
     const body = this.shadowRoot.getElementById('fc-body');
     const d = this._currentData;
@@ -1145,7 +1155,7 @@ class StationglassWeatherCard extends HTMLElement {
     if (this._tab === 'hourly') {
       const hrs = d.hourly.slice(0, c.hourly_hours);
       if (!hrs.length) {
-        body.innerHTML = '<div class="fc-loading">Loading forecast…</div>';
+        body.innerHTML = '<div class="fc-loading">' + this._forecastEmptyText() + '</div>';
         return;
       }
       const events = d.sunEvents;
@@ -1157,10 +1167,11 @@ class StationglassWeatherCard extends HTMLElement {
       hrs.forEach((h, i) => {
         const t = times[i];
         const nextT = i < hrs.length - 1 ? times[i + 1] : winEnd;
-        const hr = new Date(t).toLocaleTimeString('en-US', { hour: 'numeric' }).replace(' ', '');
+        const hr = Number.isFinite(t) ? new Date(t).toLocaleTimeString('en-US', { hour: 'numeric' }).replace(' ', '') : '—';
         const night = this._isNight(t, events);
         const pop = Math.round(Number(h.precipitation_probability ?? 0));
-        const temp = Math.round(Number(h.temperature ?? 0));
+        const tempNum = h.temperature === null || h.temperature === undefined || h.temperature === '' ? null : Number(h.temperature);
+        const temp = tempNum !== null && Number.isFinite(tempNum) ? Math.round(tempNum) : null;
         cols.push({
           sun: false,
           temp,
@@ -1169,7 +1180,7 @@ class StationglassWeatherCard extends HTMLElement {
               '<div class="h-time">' + hr + '</div>' +
               '<div class="h-ico">' + wxIcon(wxKind(h.condition, night), 58) + '</div>' +
               '<div class="h-pop">' + (pop > 0 ? pop + '%' : '') + '</div>' +
-              '<div class="h-temp">' + temp + '°</div>' +
+              '<div class="h-temp">' + (temp === null ? '—' : temp + '°') + '</div>' +
             '</div>',
         });
 
@@ -1206,7 +1217,7 @@ class StationglassWeatherCard extends HTMLElement {
     } else {
       const days = d.daily.slice(0, 5);
       if (!days.length) {
-        body.innerHTML = '<div class="fc-loading">Loading forecast…</div>';
+        body.innerHTML = '<div class="fc-loading">' + this._forecastEmptyText() + '</div>';
         return;
       }
       const tempSuffix = d.tempUnit.includes('C') ? '°C' : '°F';
@@ -1215,15 +1226,18 @@ class StationglassWeatherCard extends HTMLElement {
 
       body.innerHTML = '<div class="daily">' + days.map((day) => {
         const dt = new Date(day.datetime);
-        const name = dt.toLocaleDateString('en-US', { weekday: 'short' }) + ' ' + (dt.getMonth() + 1) + '/' + dt.getDate();
-        const hi = Math.round(Number(day.temperature ?? 0));
-        const lo = Math.round(Number(day.templow ?? day.temperature ?? 0));
+        const name = Number.isNaN(dt.getTime()) ? '—' : dt.toLocaleDateString('en-US', { weekday: 'short' }) + ' ' + (dt.getMonth() + 1) + '/' + dt.getDate();
+        const hiNum = day.temperature === null || day.temperature === undefined || day.temperature === '' ? null : Number(day.temperature);
+        const hi = hiNum !== null && Number.isFinite(hiNum) ? Math.round(hiNum) : null;
+        const loSrc = day.templow ?? day.temperature;
+        const loNum = loSrc === null || loSrc === undefined || loSrc === '' ? null : Number(loSrc);
+        const lo = loNum !== null && Number.isFinite(loNum) ? Math.round(loNum) : null;
         const p = Number(day.precipitation ?? 0);
         const pNum = Number.isFinite(p) ? p : 0;
         const pTxt = pNum > 0 ? (isMm ? pNum.toFixed(1) : pNum.toFixed(2)) : '0';
         return '<div class="d-col">' +
           '<div class="d-day">' + name + '</div>' +
-          '<div class="d-hilo"><span class="hi">' + hi + '°</span><span class="sep">|</span><span class="lo">' + lo + tempSuffix + '</span></div>' +
+          '<div class="d-hilo"><span class="hi">' + (hi === null ? '—' : hi + '°') + '</span><span class="sep">|</span><span class="lo">' + (lo === null ? '—' : lo + tempSuffix) + '</span></div>' +
           '<div class="d-ico">' + wxIcon(wxKind(day.condition, false), 104) + '</div>' +
           '<div class="d-rain' + (pNum > 0 ? '' : ' dry') + '">' + wxDropIcon(24, pNum <= 0) + '<span>' + pTxt + ' ' + pUnit + '</span></div>' +
         '</div>';
@@ -1248,7 +1262,7 @@ class StationglassWeatherCard extends HTMLElement {
     const g = grid.getBoundingClientRect();
     const pts = [];
     colEls.forEach((el, i) => {
-      if (!cols[i] || cols[i].sun) return;
+      if (!cols[i] || cols[i].sun || cols[i].temp === null) return;
       const r = el.getBoundingClientRect();
       pts.push({ x: r.left - g.left + r.width / 2, t: cols[i].temp });
     });
