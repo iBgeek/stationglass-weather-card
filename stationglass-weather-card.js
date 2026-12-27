@@ -112,7 +112,7 @@ function wxKind(cond, night) {
   if (c.includes('partly')) return night ? 'partly-night' : 'partly';
   if (c.includes('cloudy')) return night ? 'cloudy-night' : 'cloudy';
   if (c === 'sunny' || c === 'clear') return night ? 'moon' : 'sun';
-  if (!c) return 'unknown';
+  if (!c || c === 'unknown' || c === 'unavailable') return 'unknown';
   return night ? 'moon' : 'sun';
 }
 
