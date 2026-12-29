@@ -40,7 +40,15 @@ The GUI editor with density, section order, visibility toggles, and entity picke
 
 ## Installation
 
-### Marketplace or HACS custom repository
+### Marketplace
+
+1. Open Settings > Marketplace (HACS).
+2. Search for **Stationglass Weather Card**.
+3. Open it and click **Download**.
+4. Reload your browser.
+5. If the resource is not added automatically, add the card's JavaScript file as a JavaScript module. The Marketplace serves it from `/local/community/stationglass-weather-card/stationglass-weather-card.js`; older HACS installs use `/hacsfiles/stationglass-weather-card/stationglass-weather-card.js`.
+
+### Manual: add as a custom repository
 
 1. Open the Marketplace (Settings > Marketplace) or HACS.
 2. Open the menu and choose **Custom repositories**.
